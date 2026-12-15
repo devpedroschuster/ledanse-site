@@ -1,4 +1,4 @@
-name: Vercel Preview URL Lighthouse Audit
+name: Lighthouse CI
 
 on:
   push:
@@ -6,29 +6,32 @@ on:
   pull_request:
     branches: [ "main" ]
 
+permissions:
+  contents: read
+
 jobs:
   lighthouse:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      
+      - uses: actions/checkout@v4
+
       - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
           node-version: 20
-          
+          cache: npm
+
       - name: Install dependencies
-        run: npm ci || npm install
-        
+        run: npm ci
+
       - name: Build Project
         run: npm run build
-        
+
+      # O lighthouserc.json usa staticDistDir: o LHCI serve a pasta dist sozinho,
+      # então não é preciso subir um servidor nem informar URLs aqui.
       - name: Run Lighthouse CI
         uses: treosh/lighthouse-ci-action@v11
         with:
-          urls: |
-            http://localhost:5173/
-          buildFolder: dist
+          configPath: ./lighthouserc.json
           uploadArtifacts: true
           temporaryPublicStorage: true
-          configPath: ./lighthouserc.json

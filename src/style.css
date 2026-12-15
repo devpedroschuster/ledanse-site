@@ -863,6 +863,7 @@ button:hover {
 }
 
 .insta-item {
+    display: block;
     position: relative;
     aspect-ratio: 1/1;
     overflow: hidden;
@@ -888,6 +889,34 @@ button:hover {
 
 .insta-item video {
     transform: scale(1.01);
+}
+
+.insta-item:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 3px;
+}
+
+.insta-play-icon {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 2rem;
+    height: 2rem;
+    color: #fff;
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+.insta-fallback {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 20px;
+}
+
+.insta-fallback p {
+    color: var(--text-muted);
+    margin-bottom: 1rem;
 }
 
 /* CONTATO */
@@ -1162,4 +1191,68 @@ address { font-style: normal; }
         background-image: url('/back_triangulo_preto.webp'), linear-gradient(to top, var(--bg-color), #252525);
         background-blend-mode: normal;
     }
+}
+/* ALERTA DO FORMULÁRIO (<dialog> nativo, substitui o SweetAlert2) */
+.alert-dialog {
+    width: min(90vw, 420px);
+    margin: auto;
+    padding: 2rem 1.5rem 1.5rem;
+    border: 1px solid var(--glass-border);
+    border-radius: 16px;
+    background: var(--bg-card);
+    color: var(--text-color);
+    text-align: center;
+    font-family: var(--font-main);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+.alert-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.alert-dialog[open] {
+    animation: alertDialogIn 0.2s ease-out;
+}
+
+.alert-dialog-icon {
+    width: 3.5rem;
+    height: 3.5rem;
+    padding: 0.75rem;
+    margin-bottom: 1rem;
+    border: 3px solid currentColor;
+    border-radius: 50%;
+    stroke-width: 3;
+}
+
+.alert-dialog[data-type="success"] .alert-dialog-icon { color: #7dd3a8; }
+.alert-dialog[data-type="error"] .alert-dialog-icon { color: #f27474; }
+
+.alert-dialog h2 {
+    font-size: 1.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.alert-dialog p {
+    color: var(--text-muted);
+    line-height: 1.5;
+    margin-bottom: 1.5rem;
+}
+
+.alert-dialog button {
+    padding: 0.6rem 2.5rem;
+    font-size: 1rem;
+}
+
+@keyframes alertDialogIn {
+    from { opacity: 0; transform: scale(0.95); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .alert-dialog[open] { animation: none; }
+}
+
+/* H1 com texto no HTML: escondido só até a animação de digitação começar (com JS ativo). */
+.js [data-typewriter]:not(.typing-started) {
+    visibility: hidden;
 }
