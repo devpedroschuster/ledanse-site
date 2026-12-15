@@ -10,23 +10,9 @@ export default defineConfig({
       },
     },
 
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('@emailjs/browser')) {
-            return 'emailjs';
-          }
-        },
-      },
-    },
-
     assetsInlineLimit: 4096,
 
     sourcemap: false,       
     chunkSizeWarningLimit: 1000, 
-  },
-  
-  optimizeDeps: {
-    include: ['@emailjs/browser'] 
   }
 });

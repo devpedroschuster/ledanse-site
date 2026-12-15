@@ -19,6 +19,25 @@
   box-sizing: border-box;
 }
 
+/* Ícones (sprite SVG inline em index.html, substitui o Font Awesome).
+   width/height em 1em faz o ícone acompanhar o font-size do elemento pai,
+   mantendo o mesmo comportamento que os seletores existentes já usavam
+   para dimensionar os ícones de fonte. */
+.icon {
+  width: 1em;
+  height: 1em;
+  display: inline-block;
+  vertical-align: -0.125em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+/* Os símbolos de marca (Instagram, Facebook, WhatsApp) e o play já definem
+   fill="currentColor" stroke="none" diretamente no <symbol> do sprite. */
+
 body {
   background-color: transparent;
   color: var(--text-color);
@@ -406,7 +425,7 @@ button:hover {
     transform: translateZ(5px);
 }
 
-.service-features li i {
+.service-features li .icon {
     color: var(--accent-color);
     font-size: 0.8rem;
     background: rgba(249, 165, 203, 0.1);
@@ -676,7 +695,7 @@ button:hover {
     transform: translateY(-5px);
 }
 
-.feature-item i {
+.feature-item .icon {
     font-size: 2rem;
     color: var(--text-color);
     background: rgba(255,255,255,0.05);
@@ -691,7 +710,7 @@ button:hover {
     border: 1px solid transparent;
 }
 
-.feature-item:hover i {
+.feature-item:hover .icon {
     color: var(--bg-color);
     background: var(--accent-color);
     box-shadow: 0 0 20px var(--accent-color);
@@ -756,7 +775,7 @@ button:hover {
 
 .specs-list { list-style: none; margin-bottom: 2rem; }
 .specs-list li { margin-bottom: 1rem; font-size: 1.1rem; display: flex; align-items: center; gap: 10px; }
-.specs-list i { color: var(--accent-color); text-shadow: 0 0 10px rgba(249, 165, 203, 0.4); }
+.specs-list .icon { color: var(--accent-color); filter: drop-shadow(0 0 6px rgba(249, 165, 203, 0.4)); }
 .about-text { color: #d1d1d1; line-height: 1.8; font-weight: 300; }
 
 /* GALERIA */
@@ -831,7 +850,7 @@ button:hover {
 }
 
 .insta-title { font-size: 1.8rem; color: var(--text-color); margin-bottom: 2rem; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 300; }
-.insta-title i { color: var(--accent-color); }
+.insta-title .icon { color: var(--accent-color); }
 
 .insta-grid {
     display: grid;
@@ -894,9 +913,9 @@ button:hover {
     transition: all 0.3s ease;
 }
 .contact-socials a:hover { background: var(--accent-color); border-color: var(--accent-color); transform: translateY(-5px); }
-.contact-socials a:hover i { color: var(--bg-color); }
+.contact-socials a:hover .icon { color: var(--bg-color); }
 .info-item { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
-.info-item i { font-size: 1.5rem; color: var(--accent-color); width: 40px; text-align: center; }
+.info-item .icon { font-size: 1.5rem; color: var(--accent-color); width: 40px; }
 
 .contact-form {
     background: var(--glass-bg);

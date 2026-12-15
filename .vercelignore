@@ -1,0 +1,7 @@
+# Nunca enviar segredos locais nem artefatos no upload da CLI (vercel deploy).
+.env
+.env.*
+*.local
+node_modules
+dist
+repomix-output.xml
