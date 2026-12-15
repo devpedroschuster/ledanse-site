@@ -16,7 +16,6 @@
     "vite": "npm:rolldown-vite@7.2.5"
   },
   "dependencies": {
-    "@emailjs/browser": "^4.4.1",
     "@sentry/node": "^10.43.0",
     "@upstash/redis": "^1.36.1",
     "ioredis": "^5.9.2",

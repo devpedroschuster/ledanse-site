@@ -1,30 +1,52 @@
 import './style.css'
-import emailjs from '@emailjs/browser';
-import Swal from 'sweetalert2';
-import 'sweetalert2/dist/sweetalert2.min.css';
 
 // CONFIGURAÇÃO E ENV
-const SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE_ID;
-const TEMPLATE_ID = import.meta.env.VITE_EMAILJS_TEMPLATE_ID;
-const PUBLIC_KEY = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
+// O envio de e-mail acontece no servidor (/api/contact), junto com a validação
+// do reCAPTCHA. Nenhuma credencial do EmailJS fica no bundle do navegador.
 const RECAPTCHA_SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
 
-emailjs.init(PUBLIC_KEY);
-
-// INJEÇÃO DINÂMICA reCAPTCHA
-let recaptchaLoaded = false;
-const loadRecaptcha = () => {
-    if (recaptchaLoaded) return;
-    recaptchaLoaded = true;
-    const script = document.createElement('script');
-    script.src = `https://www.google.com/recaptcha/api.js?render=${RECAPTCHA_SITE_KEY}`;
-    script.async = true;
-    script.defer = true;
-    document.head.appendChild(script);
+// sweetalert2 só é baixado quando o usuário envia o formulário.
+// Se o import falhar (ex.: chunk removido por um deploy novo), a promise é
+// descartada para que a próxima tentativa baixe de novo.
+let swalPromise = null;
+const getSwal = () => {
+    if (!swalPromise) {
+        swalPromise = import('sweetalert2')
+            .then(mod => mod.default)
+            .catch(err => {
+                swalPromise = null;
+                throw err;
+            });
+    }
+    return swalPromise;
 };
 
+// INJEÇÃO DINÂMICA reCAPTCHA
+// Retorna uma promise que resolve quando o grecaptcha está pronto, para que o
+// envio do formulário espere o script em vez de falhar se ele ainda não carregou.
+let recaptchaPromise = null;
+const loadRecaptcha = () => {
+    if (recaptchaPromise) return recaptchaPromise;
+    recaptchaPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = `https://www.google.com/recaptcha/api.js?render=${RECAPTCHA_SITE_KEY}`;
+        script.async = true;
+        script.onload = () => window.grecaptcha.ready(() => resolve(window.grecaptcha));
+        script.onerror = () => {
+            recaptchaPromise = null;
+            script.remove();
+            reject(new Error('recaptcha_load_failed'));
+        };
+        document.head.appendChild(script);
+    });
+    // Evita "unhandled rejection" quando o carregamento é disparado por scroll.
+    recaptchaPromise.catch(() => {});
+    return recaptchaPromise;
+};
+
+const preloadRecaptcha = () => { loadRecaptcha(); };
 ['scroll', 'touchstart', 'mousemove'].forEach(event => {
-    window.addEventListener(event, loadRecaptcha, { once: true, passive: true });
+    window.addEventListener(event, preloadRecaptcha, { once: true, passive: true });
 });
 
 // UTILITÁRIOS DE PERFORMANCE
@@ -250,34 +272,23 @@ if (contactForm) {
 
         const btn = contactForm.querySelector('button[type="submit"]');
         const originalText = btn.textContent;
-        
+
+        // Baixa o SweetAlert2 em paralelo com o captcha/envio.
+        const swalReady = getSwal();
+        swalReady.catch(() => {});
+
         try {
-            btn.textContent = 'Processando...';
+            btn.textContent = 'Enviando...';
             btn.disabled = true;
 
-            let token = null;
-
-            if (typeof grecaptcha !== 'undefined') {
-                await new Promise(r => grecaptcha.ready(r));
-                token = await grecaptcha.execute(RECAPTCHA_SITE_KEY, {action: 'submit'});
-            } else {
-                throw new Error('Serviço de segurança indisponível. Recarregue a página e tente novamente.');
+            let token;
+            try {
+                const grecaptcha = await loadRecaptcha();
+                token = await grecaptcha.execute(RECAPTCHA_SITE_KEY, { action: 'submit' });
+            } catch {
+                throw new Error('Não foi possível carregar a verificação de segurança. Verifique se algum bloqueador de anúncios está ativo, recarregue a página ou fale conosco pelo WhatsApp.');
             }
 
-            const validation = await fetch('/api/validate_captcha', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ token })
-            });
-
-            const result = await validation.json();
-
-            if (!validation.ok || !result.success) {
-                throw new Error('Falha na validação de segurança.');
-            }
-
-            btn.textContent = 'Enviando email...';
-            
             const templateParams = {
                 nome: document.getElementById('nome').value,
                 email: document.getElementById('email').value,
@@ -286,8 +297,25 @@ if (contactForm) {
                 mensagem: document.getElementById('mensagem').value
             };
 
-            await emailjs.send(SERVICE_ID, TEMPLATE_ID, templateParams);
-            
+            let response;
+            try {
+                response = await fetch('/api/contact', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token, ...templateParams })
+                });
+            } catch {
+                throw new Error('Sem conexão com o servidor. Verifique sua internet e tente novamente.');
+            }
+
+            // A resposta pode não ser JSON (ex.: página de erro 504 da Vercel).
+            const result = await response.json().catch(() => ({}));
+
+            if (!response.ok || !result.success) {
+                throw new Error(result.error || 'Não foi possível enviar sua mensagem no momento. Tente novamente ou fale conosco pelo WhatsApp.');
+            }
+
+            const Swal = await swalReady;
             Swal.fire({
                 title: 'Mensagem Enviada!',
                 text: 'Entraremos em contato em breve para conversar sobre o seu evento.',
@@ -310,14 +338,19 @@ if (contactForm) {
 
         } catch (error) {
             console.error(error);
-            Swal.fire({
-                title: 'Ops! Algo deu errado.',
-                text: error.message || 'Não foi possível enviar sua mensagem no momento.',
-                icon: 'error',
-                confirmButtonColor: '#F9A5CB',
-                background: '#161925',
-                color: '#fff'
-            });
+            const Swal = await swalReady.catch(() => null);
+            if (Swal) {
+                Swal.fire({
+                    title: 'Ops! Algo deu errado.',
+                    text: error.message || 'Não foi possível enviar sua mensagem no momento.',
+                    icon: 'error',
+                    confirmButtonColor: '#F9A5CB',
+                    background: '#161925',
+                    color: '#fff'
+                });
+            } else {
+                alert(error.message || 'Não foi possível enviar sua mensagem no momento.');
+            }
         } finally {
             btn.textContent = originalText;
             btn.disabled = false;
@@ -342,18 +375,15 @@ const navMenu = document.querySelector('.nav-menu');
 const navLinks = document.querySelectorAll('.nav-menu a');
 
 if (mobileBtn && navMenu) {
+    const mobileBtnIconUse = mobileBtn.querySelector('use');
+
     mobileBtn.addEventListener('click', () => {
         navMenu.classList.toggle('active');
-        const icon = mobileBtn.querySelector('i');
         const isExpanded = navMenu.classList.contains('active');
-        
+
         mobileBtn.setAttribute('aria-expanded', isExpanded);
-        if (isExpanded) {
-            icon.classList.remove('fa-bars');
-            icon.classList.add('fa-times');
-        } else {
-            icon.classList.remove('fa-times');
-            icon.classList.add('fa-bars');
+        if (mobileBtnIconUse) {
+            mobileBtnIconUse.setAttribute('href', isExpanded ? '#x' : '#menu');
         }
     });
 
@@ -361,7 +391,9 @@ if (mobileBtn && navMenu) {
         link.addEventListener('click', () => {
             navMenu.classList.remove('active');
             mobileBtn.setAttribute('aria-expanded', 'false');
-            mobileBtn.querySelector('i').classList.replace('fa-times', 'fa-bars');
+            if (mobileBtnIconUse) {
+                mobileBtnIconUse.setAttribute('href', '#menu');
+            }
         });
     });
 }
@@ -416,7 +448,7 @@ if (instagramContainer) {
                                 onmouseover="this.play()" 
                                 onmouseout="this.pause()"
                             ></video>
-                            <i class="fas fa-play" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); color:white; opacity:0.7; pointer-events:none;"></i>
+                            <svg class="icon" aria-hidden="true" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:2rem; height:2rem; color:white; opacity:0.7; pointer-events:none;"><use href="#play"></use></svg>
                         `;
                     } else {
                         const img = document.createElement('img');
@@ -468,7 +500,7 @@ if (heroContent && !prefersReducedMotion && !isMobile) {
 // SCROLL EFFECTS (HEADER & TOP BUTTON)
 const header = document.querySelector('.header');
 const scrollTopBtn = document.createElement('button');
-scrollTopBtn.innerHTML = '<i class="fas fa-arrow-up"></i>';
+scrollTopBtn.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#arrow-up"></use></svg>';
 scrollTopBtn.className = 'scroll-top-btn';
 scrollTopBtn.ariaLabel = "Voltar ao topo";
 document.body.appendChild(scrollTopBtn);
