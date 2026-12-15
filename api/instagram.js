@@ -1,6 +1,7 @@
 import Redis from 'ioredis';
+import { applyCors, getClientIp } from '../lib/http.js';
+import { createMemoryLimiter } from '../lib/rateLimit.js';
 
-const rateLimit = new Map();
 // Cache em memória: só ajuda dentro da mesma instância "quente" da função.
 // O cache real e compartilhado entre instâncias/cold starts vive no Redis (abaixo).
 let cachedData = null;
@@ -9,30 +10,20 @@ const CACHE_DURATION_SECONDS = 3600;
 const CACHE_DURATION = CACHE_DURATION_SECONDS * 1000;
 const REDIS_CACHE_KEY = 'instagram_feed_cache';
 
+// O CDN da Vercel absorve quase todo o tráfego (s-maxage); o limite em memória
+// só protege contra quem força cache-miss (ex.: query strings aleatórias).
+const isRateLimited = createMemoryLimiter({ limit: 10, windowMs: 60 * 1000 });
+
 export default async function handler(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET');
+    applyCors(req, res, 'GET,OPTIONS');
 
-    if (req.method === 'OPTIONS') return res.status(200).end();
+    if (req.method === 'OPTIONS') return res.status(204).end();
+    if (req.method !== 'GET') return res.status(405).json({ error: 'Método não permitido.' });
 
-    const ip = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown_ip';
-    const currentTime = Date.now();
-    const windowMs = 60 * 1000;
-    const maxRequests = 10;
-
-    if (rateLimit.has(ip)) {
-        const userLimit = rateLimit.get(ip);
-        if (currentTime - userLimit.startTime < windowMs) {
-            if (userLimit.count >= maxRequests) {
-                console.warn(`🚨 Rate limit excedido no Instagram para o IP: ${ip}`);
-                return res.status(429).json({ error: 'Muitas tentativas. Aguarde um momento.' });
-            }
-            userLimit.count++;
-        } else {
-            rateLimit.set(ip, { count: 1, startTime: currentTime });
-        }
-    } else {
-        rateLimit.set(ip, { count: 1, startTime: currentTime });
+    const ip = getClientIp(req);
+    if (isRateLimited(ip)) {
+        console.warn(`Rate limit excedido no Instagram para o IP: ${ip}`);
+        return res.status(429).json({ error: 'Muitas tentativas. Aguarde um momento.' });
     }
 
     // 1) Cache "quente" em memória — mais rápido, mas só existe nesta instância.
@@ -81,7 +72,9 @@ export default async function handler(req, res) {
                 if (redisCached) {
                     const parsed = JSON.parse(redisCached);
                     cachedData = parsed;
-                    cacheTime = Date.now();
+                    // Usa a idade real do dado; antes o relógio era zerado a cada
+                    // leitura do Redis, o que somava até 1h extra de feed antigo.
+                    cacheTime = Number(parsed.fetchedAt) || Date.now();
                     console.log('⚡ Retornando Instagram do cache do Redis (compartilhado).');
                     res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
                     await closeRedis();
@@ -144,7 +137,7 @@ export default async function handler(req, res) {
             return respondWithFallback();
         }
 
-        const payload = { data: data.data };
+        const payload = { data: data.data, fetchedAt: Date.now() };
         cachedData = payload;
         cacheTime = Date.now();
 

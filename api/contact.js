@@ -2,47 +2,45 @@
 // Antes o captcha era validado aqui, mas o e-mail saía do navegador via EmailJS,
 // então bastava chamar o EmailJS direto para pular o captcha.
 
-const ALLOWED_ORIGIN = 'https://ledansecoreografias.com.br';
+import Redis from 'ioredis';
+import { applyCors, getClientIp } from '../lib/http.js';
+import { createMemoryLimiter, isRateLimitedRedis } from '../lib/rateLimit.js';
+
 const ALLOWED_HOSTNAMES = ['ledansecoreografias.com.br', 'www.ledansecoreografias.com.br', 'localhost'];
 const EVENT_TYPES = ['Casamento', '15 Anos', 'Formatura', 'Outro'];
 const MIN_SCORE = 0.5;
 
-const rateLimit = new Map();
-const WINDOW_MS = 60 * 1000;
-const MAX_REQUESTS = 3;
+const RATE_LIMIT = 3;
+const RATE_WINDOW_SECONDS = 60;
+const memoryLimiter = createMemoryLimiter({ limit: RATE_LIMIT, windowMs: RATE_WINDOW_SECONDS * 1000 });
+
+// Limite compartilhado via Redis; se o Redis não estiver disponível, cai para memória.
+const isRateLimited = async (ip) => {
+    if (!process.env.REDIS_URL) return memoryLimiter(ip);
+    const redis = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1, connectTimeout: 2000 });
+    redis.on('error', () => {});
+    try {
+        return await isRateLimitedRedis(redis, { scope: 'contact', key: ip, limit: RATE_LIMIT, windowSeconds: RATE_WINDOW_SECONDS });
+    } catch (err) {
+        console.warn('Rate limit no Redis indisponível, usando memória:', err.message);
+        return memoryLimiter(ip);
+    } finally {
+        await redis.quit().catch(() => redis.disconnect());
+    }
+};
 
 const isText = (value, max) =>
     typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 
-const getClientIp = (req) => {
-    const fwd = req.headers['x-forwarded-for'];
-    if (typeof fwd === 'string' && fwd.length) return fwd.split(',')[0].trim();
-    return req.socket?.remoteAddress || 'unknown_ip';
-};
-
-const isRateLimited = (ip) => {
-    const now = Date.now();
-    const entry = rateLimit.get(ip);
-    if (!entry || now - entry.startTime >= WINDOW_MS) {
-        rateLimit.set(ip, { count: 1, startTime: now });
-        return false;
-    }
-    if (entry.count >= MAX_REQUESTS) return true;
-    entry.count++;
-    return false;
-};
-
 export default async function handler(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
-    res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    applyCors(req, res, 'POST,OPTIONS');
     res.setHeader('Cache-Control', 'no-store');
 
     if (req.method === 'OPTIONS') return res.status(204).end();
     if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido.' });
 
     const ip = getClientIp(req);
-    if (isRateLimited(ip)) {
+    if (await isRateLimited(ip)) {
         console.warn(`Rate limit excedido no contato para o IP: ${ip}`);
         return res.status(429).json({ error: 'Muitas tentativas. Aguarde 1 minuto e tente novamente.' });
     }

@@ -8,13 +8,21 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" href="/hero_img.webp" as="image" type="image/webp" fetchpriority="high">
 
+    <!-- Marca que o JS está ativo (usado para esconder o H1 só até a animação de digitação começar). -->
+    <script>document.documentElement.classList.add('js');</script>
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-66DV98JQZG"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
       
+      // Consent Mode v2: tudo negado até a pessoa aceitar no banner.
+      // Tipos não declarados contam como "concedidos", por isso os de anúncio
+      // também precisam estar aqui.
       gtag('consent', 'default', {
-        'analytics_storage': 'denied'
+        'analytics_storage': 'denied',
+        'ad_storage': 'denied',
+        'ad_user_data': 'denied',
+        'ad_personalization': 'denied'
       });
 
       gtag('js', new Date());
@@ -133,9 +141,9 @@
           <div class="hero-overlay"></div>
 
             <div class="hero-content">
-              <h1>
-                <span id="type-title-1"></span><br>
-                <span id="type-title-2" class="text-gradient"></span>
+              <h1 aria-label="Tornando seu evento ainda mais especial!">
+                <span id="type-title-1" data-typewriter aria-hidden="true">Tornando seu evento</span><br>
+                <span id="type-title-2" class="text-gradient" data-typewriter aria-hidden="true">ainda mais especial!</span>
               </h1>
               
               <p>Coreografias personalizadas para eventos sociais e corporativos. <br> Duas mulheres, muita arte e a dança que você sonha.</p>
@@ -541,7 +549,7 @@
     </div>
 
     <div id="cookie-banner" class="cookie-banner" role="dialog" aria-live="polite">
-      <p>Usamos cookies para melhorar sua experiência e analisar o tráfego. Ao continuar navegando, você concorda com nossa <a href="https://drive.google.com/file/d/1zS1mfwYK2jUj5R1dqE4cLN0oG2kD6g7p/view" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</p>
+      <p>Usamos cookies de análise (Google Analytics) para entender como o site é usado. Eles só são ativados se você aceitar. Saiba mais na nossa <a href="https://drive.google.com/file/d/1zS1mfwYK2jUj5R1dqE4cLN0oG2kD6g7p/view" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</p>
       <div class="cookie-buttons">
         <button id="reject-cookies" class="btn-secondary-cookie">Não Aceito</button>
         <button id="accept-cookies" class="btn-primary">Entendi e Aceito</button>

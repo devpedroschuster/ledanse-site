@@ -5,20 +5,60 @@ import './style.css'
 // do reCAPTCHA. Nenhuma credencial do EmailJS fica no bundle do navegador.
 const RECAPTCHA_SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
 
-// sweetalert2 só é baixado quando o usuário envia o formulário.
-// Se o import falhar (ex.: chunk removido por um deploy novo), a promise é
-// descartada para que a próxima tentativa baixe de novo.
-let swalPromise = null;
-const getSwal = () => {
-    if (!swalPromise) {
-        swalPromise = import('sweetalert2')
-            .then(mod => mod.default)
-            .catch(err => {
-                swalPromise = null;
-                throw err;
-            });
+// ALERTA DO FORMULÁRIO
+// <dialog> nativo no lugar do SweetAlert2 (~78 KB a menos): já cuida do foco,
+// da tecla Esc e do fundo inerte, e não depende de download extra.
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+let alertDialog = null;
+
+const getAlertDialog = () => {
+    if (alertDialog) return alertDialog;
+
+    alertDialog = document.createElement('dialog');
+    alertDialog.className = 'alert-dialog';
+    alertDialog.setAttribute('aria-labelledby', 'alert-dialog-title');
+    alertDialog.setAttribute('aria-describedby', 'alert-dialog-text');
+
+    const icon = document.createElementNS(SVG_NAMESPACE, 'svg');
+    icon.setAttribute('class', 'icon alert-dialog-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.appendChild(document.createElementNS(SVG_NAMESPACE, 'use'));
+
+    const title = document.createElement('h2');
+    title.id = 'alert-dialog-title';
+
+    const text = document.createElement('p');
+    text.id = 'alert-dialog-text';
+
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const okButton = document.createElement('button');
+    okButton.type = 'submit';
+    okButton.className = 'btn-primary';
+    okButton.textContent = 'OK';
+    form.appendChild(okButton);
+
+    alertDialog.append(icon, title, text, form);
+    // Clique fora da caixa fecha o alerta.
+    alertDialog.addEventListener('click', (e) => {
+        if (e.target === alertDialog) alertDialog.close();
+    });
+    document.body.appendChild(alertDialog);
+    return alertDialog;
+};
+
+const showAlert = ({ title, text, type }) => {
+    const dialog = getAlertDialog();
+    dialog.dataset.type = type;
+    dialog.querySelector('.alert-dialog-icon use').setAttribute('href', type === 'success' ? '#check' : '#x');
+    dialog.querySelector('#alert-dialog-title').textContent = title;
+    dialog.querySelector('#alert-dialog-text').textContent = text;
+    if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+        dialog.querySelector('button').focus();
+    } else {
+        alert(`${title}\n\n${text}`);
     }
-    return swalPromise;
 };
 
 // INJEÇÃO DINÂMICA reCAPTCHA
@@ -50,18 +90,6 @@ const preloadRecaptcha = () => { loadRecaptcha(); };
 });
 
 // UTILITÁRIOS DE PERFORMANCE
-const debounce = (func, wait) => {
-    let timeout;
-    return function executedFunction(...args) {
-        const later = () => {
-            clearTimeout(timeout);
-            func(...args);
-        };
-        clearTimeout(timeout);
-        timeout = setTimeout(later, wait);
-    };
-};
-
 const throttle = (func, limit) => {
     let inThrottle;
     return function(...args) {
@@ -102,20 +130,6 @@ if (phoneInput) {
     });
 }
 
-// VIDEO AUTOPLAY
-const heroVideo = document.querySelector('.hero-video');
-if (heroVideo && heroVideo.tagName === 'VIDEO') {
-    const playVideo = () => {
-        if (heroVideo.paused) {
-            heroVideo.play().catch(e => console.log("Autoplay bloqueado:", e));
-        }
-    };
-    window.addEventListener('load', playVideo);
-    document.addEventListener('touchstart', function onFirstTouch() {
-        playVideo();
-        document.removeEventListener('touchstart', onFirstTouch);
-    }, { passive: true });
-}
 
 // LIGHTBOX COM NAVEGAÇÃO E SWIPE NATIVO
 
@@ -273,10 +287,6 @@ if (contactForm) {
         const btn = contactForm.querySelector('button[type="submit"]');
         const originalText = btn.textContent;
 
-        // Baixa o SweetAlert2 em paralelo com o captcha/envio.
-        const swalReady = getSwal();
-        swalReady.catch(() => {});
-
         try {
             btn.textContent = 'Enviando...';
             btn.disabled = true;
@@ -315,14 +325,10 @@ if (contactForm) {
                 throw new Error(result.error || 'Não foi possível enviar sua mensagem no momento. Tente novamente ou fale conosco pelo WhatsApp.');
             }
 
-            const Swal = await swalReady;
-            Swal.fire({
+            showAlert({
                 title: 'Mensagem Enviada!',
                 text: 'Entraremos em contato em breve para conversar sobre o seu evento.',
-                icon: 'success',
-                confirmButtonColor: '#F9A5CB',
-                background: '#161925',
-                color: '#fff'
+                type: 'success'
             });
 
             if (typeof gtag === 'function') {
@@ -338,19 +344,11 @@ if (contactForm) {
 
         } catch (error) {
             console.error(error);
-            const Swal = await swalReady.catch(() => null);
-            if (Swal) {
-                Swal.fire({
-                    title: 'Ops! Algo deu errado.',
-                    text: error.message || 'Não foi possível enviar sua mensagem no momento.',
-                    icon: 'error',
-                    confirmButtonColor: '#F9A5CB',
-                    background: '#161925',
-                    color: '#fff'
-                });
-            } else {
-                alert(error.message || 'Não foi possível enviar sua mensagem no momento.');
-            }
+            showAlert({
+                title: 'Ops! Algo deu errado.',
+                text: error.message || 'Não foi possível enviar sua mensagem no momento.',
+                type: 'error'
+            });
         } finally {
             btn.textContent = originalText;
             btn.disabled = false;
@@ -365,7 +363,7 @@ if(btnZap) {
         if (typeof gtag === 'function') {
             gtag('event', 'click_whatsapp', { event_category: 'Contato' });
         }
-        window.open('https://wa.me/5551999598622', '_blank');
+        window.open('https://wa.me/5551999598622', '_blank', 'noopener,noreferrer');
     });
 }
 
@@ -419,63 +417,126 @@ const revealObserver = new IntersectionObserver((entries) => {
 revealElements.forEach(el => revealObserver.observe(el));
 
 // INSTAGRAM FEED
-const instagramContainer = document.getElementById('insta-feed');
-if (instagramContainer) {
-    instagramContainer.innerHTML = Array(6).fill('<div class="skeleton insta-item"></div>').join('');
-    
-    fetch('/api/instagram') 
-        .then(res => res.json())
-        .then(data => {
-            instagramContainer.innerHTML = '';
-            
-            if (data.data) {
-                const fragment = document.createDocumentFragment();
-                
-                data.data.slice(0, 6).forEach(post => {
-                    const div = document.createElement('div');
-                    div.className = 'insta-item reveal';
-                    
-                    if (post.media_type === 'VIDEO') {
-                        div.innerHTML = `
-                            <video 
-                                poster="${post.thumbnail_url}" 
-                                src="${post.media_url}" 
-                                muted 
-                                loop 
-                                playsinline 
-                                preload="none" 
-                                class="insta-video"
-                                onmouseover="this.play()" 
-                                onmouseout="this.pause()"
-                            ></video>
-                            <svg class="icon" aria-hidden="true" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:2rem; height:2rem; color:white; opacity:0.7; pointer-events:none;"><use href="#play"></use></svg>
-                        `;
-                    } else {
-                        const img = document.createElement('img');
-                        img.src = post.media_url;
-                        img.alt = post.caption ? post.caption.slice(0, 80) : 'Instagram LeDanse';
-                        img.loading = "lazy";
-                        img.decoding = "async";
-                        
-                        div.appendChild(img);
-                    }
-                    
-                    div.addEventListener('click', () => window.open(post.permalink, '_blank'));
-                    fragment.appendChild(div);
-                });
-                
-                instagramContainer.appendChild(fragment);
-                requestAnimationFrame(() => {
-                    document.querySelectorAll('#insta-feed .insta-item').forEach(el => {
-                        revealObserver.observe(el); 
-                    });
-                });
+// Montado só com APIs do DOM (sem innerHTML com dados externos) e carregado
+// apenas quando a seção se aproxima da tela, para não competir com o LCP.
+const INSTAGRAM_PROFILE_URL = 'https://www.instagram.com/ledansecoreografias';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// Aceita só URLs https; qualquer outra coisa (javascript:, data:, http:) é descartada.
+const safeHttpsUrl = (value) => {
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' ? url.href : null;
+    } catch {
+        return null;
+    }
+};
+
+const createPlayIcon = () => {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'icon insta-play-icon');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', '#play');
+    svg.appendChild(use);
+    return svg;
+};
+
+const renderInstagramPost = (post) => {
+    const mediaUrl = safeHttpsUrl(post.media_url);
+    const permalink = safeHttpsUrl(post.permalink) || INSTAGRAM_PROFILE_URL;
+    if (!mediaUrl) return null;
+
+    const caption = typeof post.caption === 'string' ? post.caption.trim() : '';
+    const label = caption ? caption.slice(0, 80) : 'Publicação da LeDanse no Instagram';
+
+    const link = document.createElement('a');
+    link.className = 'insta-item reveal';
+    link.href = permalink;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', `${label} (abre o Instagram)`);
+
+    if (post.media_type === 'VIDEO') {
+        const video = document.createElement('video');
+        video.className = 'insta-video';
+        video.src = mediaUrl;
+        const poster = safeHttpsUrl(post.thumbnail_url);
+        if (poster) video.poster = poster;
+        video.muted = true;
+        video.loop = true;
+        video.playsInline = true;
+        video.preload = 'none';
+        video.setAttribute('aria-hidden', 'true');
+        link.addEventListener('mouseenter', () => { video.play().catch(() => {}); });
+        link.addEventListener('mouseleave', () => video.pause());
+        link.append(video, createPlayIcon());
+    } else {
+        const img = document.createElement('img');
+        img.src = mediaUrl;
+        img.alt = label;
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        link.appendChild(img);
+    }
+    return link;
+};
+
+const renderInstagramFallback = (container) => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'insta-fallback';
+    const text = document.createElement('p');
+    text.textContent = 'Veja nossas coreografias mais recentes direto no Instagram.';
+    const link = document.createElement('a');
+    link.href = INSTAGRAM_PROFILE_URL;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.className = 'btn-service';
+    link.textContent = 'Ver Instagram';
+    wrapper.append(text, link);
+    container.replaceChildren(wrapper);
+};
+
+const loadInstagramFeed = (container) => {
+    container.replaceChildren(...Array.from({ length: 6 }, () => {
+        const placeholder = document.createElement('div');
+        placeholder.className = 'skeleton insta-item';
+        return placeholder;
+    }));
+
+    fetch('/api/instagram', { signal: AbortSignal.timeout(10000) })
+        .then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then(({ data } = {}) => {
+            const posts = Array.isArray(data)
+                ? data.slice(0, 6).map(renderInstagramPost).filter(Boolean)
+                : [];
+            if (!posts.length) {
+                renderInstagramFallback(container);
+                return;
             }
+            container.replaceChildren(...posts);
+            posts.forEach(el => revealObserver.observe(el));
         })
         .catch((err) => {
-            console.error(err);
-            instagramContainer.innerHTML = '<div style="text-align:center;padding:20px"><a href="https://instagram.com/ledansecoreografias" target="_blank" class="btn-service">Ver Instagram</a></div>';
-        });
+            console.warn('Feed do Instagram indisponível:', err);
+            renderInstagramFallback(container);
+        })
+        .finally(() => container.setAttribute('aria-busy', 'false'));
+};
+
+const instagramContainer = document.getElementById('insta-feed');
+if (instagramContainer) {
+    if ('IntersectionObserver' in window) {
+        const feedObserver = new IntersectionObserver((entries, observer) => {
+            if (entries.some(entry => entry.isIntersecting)) {
+                observer.disconnect();
+                loadInstagramFeed(instagramContainer);
+            }
+        }, { rootMargin: '600px 0px' });
+        feedObserver.observe(instagramContainer);
+    } else {
+        loadInstagramFeed(instagramContainer);
+    }
 }
 
 // PARALLAX HERO
@@ -532,40 +593,39 @@ scrollTopBtn.addEventListener('click', () => {
 });
 
 // EFEITO DE DIGITAÇÃO (HERO)
-document.addEventListener("DOMContentLoaded", () => {
-    const textTitle1 = "Tornando seu evento";
-    const textTitle2 = "ainda mais especial!";
-    
-    const typingSpeed = 50;
+// O texto do H1 já vem no HTML (bom para SEO, leitores de tela e sem JS);
+// aqui ele só é "redigitado" visualmente. Com movimento reduzido, aparece direto.
+const TYPING_SPEED_MS = 50;
 
-    const typeWriter = (elementId, text, speed) => {
-        return new Promise((resolve) => {
-            const element = document.getElementById(elementId);
-            if (!element) return resolve();
-            
-            element.innerHTML = "";
-            let i = 0;
-
-            function type() {
-                if (i < text.length) {
-                    element.innerHTML += text.charAt(i);
-                    i++;
-                    setTimeout(type, speed);
-                } else {
-                    resolve();
-                }
-            }
-            type();
-        });
+const typeWriter = (element) => new Promise((resolve) => {
+    const text = element.textContent;
+    element.textContent = '';
+    element.classList.add('typing-started');
+    let i = 0;
+    const type = () => {
+        if (i < text.length) {
+            element.textContent += text.charAt(i);
+            i++;
+            setTimeout(type, TYPING_SPEED_MS);
+        } else {
+            resolve();
+        }
     };
-
-    const startAnimation = async () => {
-        await typeWriter("type-title-1", textTitle1, typingSpeed);
-        await typeWriter("type-title-2", textTitle2, typingSpeed);
-    };
-
-    startAnimation();
+    type();
 });
+
+const startTypingAnimation = async () => {
+    const targets = Array.from(document.querySelectorAll('[data-typewriter]'));
+    if (prefersReducedMotion) {
+        targets.forEach(el => el.classList.add('typing-started'));
+        return;
+    }
+    for (const el of targets) {
+        await typeWriter(el);
+    }
+};
+
+startTypingAnimation();
 
 // BOTÃO VEJA MAIS / VER MENOS
 const btnLoadMore = document.getElementById('btn-load-more');
@@ -659,36 +719,50 @@ const cookieBanner = document.getElementById('cookie-banner');
 const acceptBtn = document.getElementById('accept-cookies');
 const rejectBtn = document.getElementById('reject-cookies');
 
-const cookiePreference = localStorage.getItem('ledanse_cookie_preference');
+const COOKIE_PREF_KEY = 'ledanse_cookie_preference';
+
+// localStorage pode lançar exceção (armazenamento bloqueado pelo navegador).
+// Nesse caso a escolha só vale para a visita atual.
+const readCookiePreference = () => {
+    try {
+        return localStorage.getItem(COOKIE_PREF_KEY);
+    } catch {
+        return null;
+    }
+};
+
+const saveCookiePreference = (value) => {
+    try {
+        localStorage.setItem(COOKIE_PREF_KEY, value);
+    } catch {
+        // Sem armazenamento: a preferência vale só nesta visita.
+    }
+};
+
+// Só a análise é liberada ao aceitar; os tipos de anúncio continuam negados.
+const grantAnalytics = () => {
+    if (typeof window.gtag === 'function') {
+        window.gtag('consent', 'update', { 'analytics_storage': 'granted' });
+    }
+};
+
+const hideCookieBanner = () => cookieBanner?.classList.remove('show');
+
+const cookiePreference = readCookiePreference();
 
 if (!cookiePreference) {
-    setTimeout(() => {
-        cookieBanner.classList.add('show');
-    }, 500);
+    if (cookieBanner) setTimeout(() => cookieBanner.classList.add('show'), 500);
 } else if (cookiePreference === 'accepted') {
-    if (typeof window.gtag === 'function') {
-        window.gtag('consent', 'update', {
-            'analytics_storage': 'granted'
-        });
-    }
+    grantAnalytics();
 }
 
-if (acceptBtn) {
-    acceptBtn.addEventListener('click', () => {
-        localStorage.setItem('ledanse_cookie_preference', 'accepted');
-        cookieBanner.classList.remove('show');
-        
-        if (typeof window.gtag === 'function') {
-            window.gtag('consent', 'update', {
-                'analytics_storage': 'granted'
-            });
-        }
-    });
-}
+acceptBtn?.addEventListener('click', () => {
+    saveCookiePreference('accepted');
+    hideCookieBanner();
+    grantAnalytics();
+});
 
-if (rejectBtn) {
-    rejectBtn.addEventListener('click', () => {
-        localStorage.setItem('ledanse_cookie_preference', 'rejected');
-        cookieBanner.classList.remove('show');
-    });
-}
+rejectBtn?.addEventListener('click', () => {
+    saveCookiePreference('rejected');
+    hideCookieBanner();
+});
