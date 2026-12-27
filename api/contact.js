@@ -2,9 +2,11 @@
 // Antes o captcha era validado aqui, mas o e-mail saía do navegador via EmailJS,
 // então bastava chamar o EmailJS direto para pular o captcha.
 
-import Redis from 'ioredis';
 import { applyCors, getClientIp } from '../lib/http.js';
+import { saveUndeliveredLead } from '../lib/leads.js';
+import { formatBrPhone, isBrPhone } from '../lib/phone.js';
 import { createMemoryLimiter, isRateLimitedRedis } from '../lib/rateLimit.js';
+import { withRedis } from '../lib/redis.js';
 
 const ALLOWED_HOSTNAMES = ['ledansecoreografias.com.br', 'www.ledansecoreografias.com.br', 'localhost'];
 const EVENT_TYPES = ['Casamento', '15 Anos', 'Formatura', 'Outro'];
@@ -17,15 +19,32 @@ const memoryLimiter = createMemoryLimiter({ limit: RATE_LIMIT, windowMs: RATE_WI
 // Limite compartilhado via Redis; se o Redis não estiver disponível, cai para memória.
 const isRateLimited = async (ip) => {
     if (!process.env.REDIS_URL) return memoryLimiter(ip);
-    const redis = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1, connectTimeout: 2000 });
-    redis.on('error', () => {});
     try {
-        return await isRateLimitedRedis(redis, { scope: 'contact', key: ip, limit: RATE_LIMIT, windowSeconds: RATE_WINDOW_SECONDS });
+        return await withRedis((redis) =>
+            isRateLimitedRedis(redis, { scope: 'contact', key: ip, limit: RATE_LIMIT, windowSeconds: RATE_WINDOW_SECONDS }));
     } catch (err) {
         console.warn('Rate limit no Redis indisponível, usando memória:', err.message);
         return memoryLimiter(ip);
-    } finally {
-        await redis.quit().catch(() => redis.disconnect());
+    }
+};
+
+// Envia pela API REST do EmailJS. Lança erro se o e-mail não foi aceito.
+const sendEmail = async ({ serviceId, templateId, publicKey, privateKey }, lead) => {
+    const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            service_id: serviceId,
+            template_id: templateId,
+            user_id: publicKey,
+            ...(privateKey ? { accessToken: privateKey } : {}),
+            template_params: lead,
+        }),
+        signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        throw new Error(`EmailJS ${response.status}: ${detail}`);
     }
 };
 
@@ -56,12 +75,11 @@ export default async function handler(req, res) {
 
     const { token, nome, email, telefone, tipo_evento, mensagem } = body || {};
 
-    const phoneDigits = typeof telefone === 'string' ? telefone.replace(/\D/g, '') : '';
     if (
         !isText(token, 4000) ||
         !isText(nome, 100) ||
         !isText(email, 150) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-        !isText(telefone, 20) || phoneDigits.length < 10 || phoneDigits.length > 11 ||
+        !isText(telefone, 25) || !isBrPhone(telefone) ||
         !EVENT_TYPES.includes(tipo_evento) ||
         !isText(mensagem, 3000)
     ) {
@@ -110,30 +128,31 @@ export default async function handler(req, res) {
             return res.status(403).json({ error: 'Não foi possível confirmar que você não é um robô. Recarregue a página e tente novamente.' });
         }
 
-        // 2) Envio do e-mail pela API REST do EmailJS (só depois do captcha aprovado).
-        const emailResponse = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                service_id: serviceId,
-                template_id: templateId,
-                user_id: publicKey,
-                ...(privateKey ? { accessToken: privateKey } : {}),
-                template_params: {
-                    nome: nome.trim(),
-                    email: email.trim(),
-                    telefone: telefone.trim(),
-                    tipo_evento,
-                    mensagem: mensagem.trim(),
-                },
-            }),
-            signal: AbortSignal.timeout(10000),
-        });
-
-        if (!emailResponse.ok) {
-            const detail = await emailResponse.text().catch(() => '');
-            console.error('Falha no EmailJS:', emailResponse.status, detail);
-            return res.status(502).json({ error: 'Não foi possível enviar sua mensagem agora.' });
+        // 2) Envio do e-mail, só depois do captcha aprovado.
+        const lead = {
+            nome: nome.trim(),
+            email: email.trim(),
+            telefone: formatBrPhone(telefone),
+            tipo_evento,
+            mensagem: mensagem.trim(),
+        };
+        try {
+            await sendEmail({ serviceId, templateId, publicKey, privateKey }, lead);
+        } catch (error) {
+            // Guarda o contato para a LeDanse poder responder mesmo assim. O log
+            // leva só a chave do Redis, nunca os dados da pessoa.
+            const leadKey = await saveUndeliveredLead(lead);
+            console.error(JSON.stringify({
+                level: 'ERROR',
+                type: 'CONTACT_EMAIL_FAILED',
+                reason: error.message,
+                leadKey,
+                action: leadKey
+                    ? 'E-mail não enviado. O contato está no Redis, na chave leadKey, por 30 dias.'
+                    : 'E-mail não enviado e o contato NÃO pôde ser guardado.',
+                timestamp: new Date().toISOString(),
+            }));
+            return res.status(502).json({ error: 'Não foi possível enviar sua mensagem agora. Fale conosco pelo WhatsApp.' });
         }
 
         return res.status(200).json({ success: true });

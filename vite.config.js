@@ -5,7 +5,9 @@ export default defineConfig({
     minify: 'terser',
     terserOptions: {
       compress: {
-        drop_console: true,
+        // Remove só console.log; console.error/warn ficam para diagnosticar
+        // falhas em produção.
+        pure_funcs: ['console.log'],
         drop_debugger: true,
       },
     },

@@ -45,7 +45,12 @@ export default async function handler(req, res) {
     };
 
     // Em caso de erro, prefere devolver o último feed bom (mesmo vencido) a uma lista vazia.
-    const respondWithFallback = () => res.status(200).json(cachedData ? cachedData : { data: [] });
+    // O CDN guarda essa resposta por 5 min para que, enquanto a API estiver fora,
+    // cada visita não dispare uma nova execução da função.
+    const respondWithFallback = () => {
+        res.setHeader('Cache-Control', 'public, s-maxage=300');
+        return res.status(200).json(cachedData ? cachedData : { data: [] });
+    };
 
     try {
         if (process.env.REDIS_URL) {

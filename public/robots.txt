@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://ledansecoreografias.com.br/sitemap.xml
+Sitemap: https://www.ledansecoreografias.com.br/sitemap.xml
