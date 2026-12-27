@@ -1,9 +1,11 @@
 import './style.css'
+import { formatBrPhone, isBrPhone } from '../lib/phone.js';
 
 // CONFIGURAÇÃO E ENV
 // O envio de e-mail acontece no servidor (/api/contact), junto com a validação
 // do reCAPTCHA. Nenhuma credencial do EmailJS fica no bundle do navegador.
 const RECAPTCHA_SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
+const WHATSAPP_URL = 'https://wa.me/5551999598622';
 
 // ALERTA DO FORMULÁRIO
 // <dialog> nativo no lugar do SweetAlert2 (~78 KB a menos): já cuida do foco,
@@ -38,7 +40,15 @@ const getAlertDialog = () => {
     okButton.textContent = 'OK';
     form.appendChild(okButton);
 
-    alertDialog.append(icon, title, text, form);
+    // Só aparece nos erros: quem não conseguiu enviar tem outro caminho na hora.
+    const whatsappLink = document.createElement('a');
+    whatsappLink.className = 'alert-dialog-whatsapp';
+    whatsappLink.href = WHATSAPP_URL;
+    whatsappLink.target = '_blank';
+    whatsappLink.rel = 'noopener noreferrer';
+    whatsappLink.textContent = 'Falar no WhatsApp';
+
+    alertDialog.append(icon, title, text, form, whatsappLink);
     // Clique fora da caixa fecha o alerta.
     alertDialog.addEventListener('click', (e) => {
         if (e.target === alertDialog) alertDialog.close();
@@ -53,6 +63,7 @@ const showAlert = ({ title, text, type }) => {
     dialog.querySelector('.alert-dialog-icon use').setAttribute('href', type === 'success' ? '#check' : '#x');
     dialog.querySelector('#alert-dialog-title').textContent = title;
     dialog.querySelector('#alert-dialog-text').textContent = text;
+    dialog.querySelector('.alert-dialog-whatsapp').hidden = type === 'success';
     if (typeof dialog.showModal === 'function') {
         if (!dialog.open) dialog.showModal();
         dialog.querySelector('button').focus();
@@ -64,72 +75,68 @@ const showAlert = ({ title, text, type }) => {
 // INJEÇÃO DINÂMICA reCAPTCHA
 // Retorna uma promise que resolve quando o grecaptcha está pronto, para que o
 // envio do formulário espere o script em vez de falhar se ele ainda não carregou.
+// Se não ficar pronto em RECAPTCHA_LOAD_TIMEOUT_MS, falha e a próxima tentativa
+// baixa de novo (bloqueadores podem trocar o script por um vazio, que "carrega"
+// sem criar window.grecaptcha).
+const RECAPTCHA_LOAD_TIMEOUT_MS = 15000;
 let recaptchaPromise = null;
 const loadRecaptcha = () => {
     if (recaptchaPromise) return recaptchaPromise;
     recaptchaPromise = new Promise((resolve, reject) => {
         const script = document.createElement('script');
-        script.src = `https://www.google.com/recaptcha/api.js?render=${RECAPTCHA_SITE_KEY}`;
-        script.async = true;
-        script.onload = () => window.grecaptcha.ready(() => resolve(window.grecaptcha));
-        script.onerror = () => {
+        const fail = () => {
+            clearTimeout(timer);
             recaptchaPromise = null;
             script.remove();
             reject(new Error('recaptcha_load_failed'));
         };
+        const timer = setTimeout(fail, RECAPTCHA_LOAD_TIMEOUT_MS);
+        script.src = `https://www.google.com/recaptcha/api.js?render=${RECAPTCHA_SITE_KEY}`;
+        script.async = true;
+        script.onload = () => {
+            if (typeof window.grecaptcha?.ready !== 'function') return fail();
+            window.grecaptcha.ready(() => {
+                clearTimeout(timer);
+                resolve(window.grecaptcha);
+            });
+        };
+        script.onerror = fail;
         document.head.appendChild(script);
     });
-    // Evita "unhandled rejection" quando o carregamento é disparado por scroll.
+    // Evita "unhandled rejection" quando o carregamento é antecipado.
     recaptchaPromise.catch(() => {});
     return recaptchaPromise;
 };
 
-const preloadRecaptcha = () => { loadRecaptcha(); };
-['scroll', 'touchstart', 'mousemove'].forEach(event => {
-    window.addEventListener(event, preloadRecaptcha, { once: true, passive: true });
-});
-
-// UTILITÁRIOS DE PERFORMANCE
-const throttle = (func, limit) => {
-    let inThrottle;
-    return function(...args) {
-        if (!inThrottle) {
-            func.apply(this, args);
-            inThrottle = true;
-            setTimeout(() => inThrottle = false, limit);
-        }
-    };
+const withTimeout = (promise, ms) => {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
 
-let ticking = false;
-const requestTick = (callback) => {
-    if (!ticking) {
-        requestAnimationFrame(() => {
-            callback();
-            ticking = false;
-        });
+// UTILITÁRIOS DE PERFORMANCE
+// Roda o callback no máximo uma vez por quadro. Cada efeito tem o próprio
+// controle: quando era compartilhado, o parallax impedia o cabeçalho de atualizar.
+const onFrame = (callback) => {
+    let ticking = false;
+    return () => {
+        if (ticking) return;
         ticking = true;
-    }
+        requestAnimationFrame(() => {
+            ticking = false;
+            callback();
+        });
+    };
 };
 
 const phoneInput = document.getElementById('telefone');
 if (phoneInput) {
-    phoneInput.addEventListener('input', (e) => {
-        let value = e.target.value.replace(/\D/g, ""); 
-        if (value.length > 11) value = value.slice(0, 11);
-        
-        value = value.replace(/^(\d{2})(\d)/g, "($1) $2");
-        
-        if (value.length <= 13) {
-            value = value.replace(/(\d{4})(\d{1,4})$/, "$1-$2");
-        } else {
-            value = value.replace(/(\d{5})(\d{1,4})$/, "$1-$2");
-        }
-        
-        e.target.value = value;
+    phoneInput.addEventListener('input', () => {
+        phoneInput.value = formatBrPhone(phoneInput.value);
     });
 }
-
 
 // LIGHTBOX COM NAVEGAÇÃO E SWIPE NATIVO
 
@@ -237,7 +244,7 @@ const validateField = (field) => {
     } else if (field.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(field.value)) {
         isValid = false;
         message = 'Insira um e-mail válido.';
-    } else if (field.type === 'tel' && field.value.replace(/\D/g, '').length < 10) {
+    } else if (field.type === 'tel' && !isBrPhone(field.value)) {
         isValid = false;
         message = 'Insira um telefone válido com DDD.';
     }
@@ -265,9 +272,27 @@ formInputs.forEach(input => {
     });
 });
 
-// FORMULÁRIO COM SWEETALERT E GA4
+// ENVIO DO FORMULÁRIO E GA4
+// "reason" vai para o Analytics (evento form_error), sem nenhum dado da pessoa.
+const contactError = (reason, message) => Object.assign(new Error(message), { reason });
+
+// Maior que a soma dos prazos do servidor (Redis, reCAPTCHA e EmailJS).
+const CONTACT_TIMEOUT_MS = 30000;
+
 const contactForm = document.getElementById('contactForm');
 if (contactForm) {
+    // O reCAPTCHA pesa ~360 KB: só é baixado quando a pessoa chega ao formulário.
+    contactForm.addEventListener('focusin', () => { loadRecaptcha(); }, { once: true });
+    if ('IntersectionObserver' in window) {
+        const recaptchaObserver = new IntersectionObserver((entries, observer) => {
+            if (entries.some(entry => entry.isIntersecting)) {
+                observer.disconnect();
+                loadRecaptcha();
+            }
+        }, { rootMargin: '200px 0px' });
+        recaptchaObserver.observe(contactForm);
+    }
+
     contactForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         
@@ -294,9 +319,9 @@ if (contactForm) {
             let token;
             try {
                 const grecaptcha = await loadRecaptcha();
-                token = await grecaptcha.execute(RECAPTCHA_SITE_KEY, { action: 'submit' });
+                token = await withTimeout(grecaptcha.execute(RECAPTCHA_SITE_KEY, { action: 'submit' }), 10000);
             } catch {
-                throw new Error('Não foi possível carregar a verificação de segurança. Verifique se algum bloqueador de anúncios está ativo, recarregue a página ou fale conosco pelo WhatsApp.');
+                throw contactError('recaptcha', 'Não foi possível carregar a verificação de segurança. Verifique se algum bloqueador de anúncios está ativo, recarregue a página ou fale conosco pelo WhatsApp.');
             }
 
             const templateParams = {
@@ -309,20 +334,23 @@ if (contactForm) {
 
             let response;
             try {
-                response = await fetch('/api/contact', {
+                response = await withTimeout(fetch('/api/contact', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token, ...templateParams })
-                });
-            } catch {
-                throw new Error('Sem conexão com o servidor. Verifique sua internet e tente novamente.');
+                }), CONTACT_TIMEOUT_MS);
+            } catch (err) {
+                if (err.message === 'timeout') {
+                    throw contactError('timeout', 'O servidor demorou para responder e não conseguimos confirmar o envio. Fale conosco pelo WhatsApp para garantir.');
+                }
+                throw contactError('network', 'Sem conexão com o servidor. Verifique sua internet e tente novamente.');
             }
 
             // A resposta pode não ser JSON (ex.: página de erro 504 da Vercel).
             const result = await response.json().catch(() => ({}));
 
             if (!response.ok || !result.success) {
-                throw new Error(result.error || 'Não foi possível enviar sua mensagem no momento. Tente novamente ou fale conosco pelo WhatsApp.');
+                throw contactError(`http_${response.status}`, result.error ||'Não foi possível enviar sua mensagem no momento. Tente novamente ou fale conosco pelo WhatsApp.');
             }
 
             showAlert({
@@ -349,6 +377,9 @@ if (contactForm) {
                 text: error.message || 'Não foi possível enviar sua mensagem no momento.',
                 type: 'error'
             });
+            if (typeof gtag === 'function') {
+                gtag('event', 'form_error', { event_category: 'Formulário', reason: error.reason || 'unexpected' });
+            }
         } finally {
             btn.textContent = originalText;
             btn.disabled = false;
@@ -363,7 +394,7 @@ if(btnZap) {
         if (typeof gtag === 'function') {
             gtag('event', 'click_whatsapp', { event_category: 'Contato' });
         }
-        window.open('https://wa.me/5551999598622', '_blank', 'noopener,noreferrer');
+        window.open(WHATSAPP_URL,'_blank', 'noopener,noreferrer');
     });
 }
 
@@ -545,17 +576,15 @@ const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)
 const isMobile = window.innerWidth <= 768;
 
 if (heroContent && !prefersReducedMotion && !isMobile) {
-    const updateParallax = throttle(() => {
-        requestTick(() => {
-            const scroll = window.scrollY;
-            if (scroll < window.innerHeight) {
-                heroContent.style.transform = `translate3d(0, ${scroll * 0.4}px, 0)`;
-                heroContent.style.opacity = Math.max(0, 1 - (scroll / 600));
-            }
-        });
-    }, 16);
+    const updateParallax = onFrame(() => {
+        const scroll = window.scrollY;
+        if (scroll < window.innerHeight) {
+            heroContent.style.transform = `translate3d(0, ${scroll * 0.4}px, 0)`;
+            heroContent.style.opacity = Math.max(0, 1 - (scroll / 600));
+        }
+    });
 
-    document.addEventListener('scroll', updateParallax, { passive: true });
+    window.addEventListener('scroll', updateParallax, { passive: true });
 }
 
 // SCROLL EFFECTS (HEADER & TOP BUTTON)
@@ -566,25 +595,11 @@ scrollTopBtn.className = 'scroll-top-btn';
 scrollTopBtn.ariaLabel = "Voltar ao topo";
 document.body.appendChild(scrollTopBtn);
 
-const handleScrollEffects = throttle(() => {
-    requestTick(() => {
-        const currentScroll = window.scrollY;
-        
-        if (header) {
-            if (currentScroll > 50) {
-                header.classList.add('scrolled');
-            } else {
-                header.classList.remove('scrolled');
-            }
-        }
-
-        if (currentScroll > 300) {
-            scrollTopBtn.classList.add('visible');
-        } else {
-            scrollTopBtn.classList.remove('visible');
-        }
-    });
-}, 100);
+const handleScrollEffects = onFrame(() => {
+    const currentScroll = window.scrollY;
+    if (header) header.classList.toggle('scrolled', currentScroll > 50);
+    scrollTopBtn.classList.toggle('visible', currentScroll > 300);
+});
 
 window.addEventListener('scroll', handleScrollEffects, { passive: true });
 

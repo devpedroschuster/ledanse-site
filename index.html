@@ -6,7 +6,9 @@
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preload" href="/hero_img.webp" as="image" type="image/webp" fetchpriority="high">
+    <!-- Mesmas condições do <picture> do topo, para baixar só a versão que será usada. -->
+    <link rel="preload" href="/hero_img_mobile.webp" as="image" type="image/webp" media="(max-width: 768px) and (orientation: portrait)" fetchpriority="high">
+    <link rel="preload" href="/hero_img_1920.webp" imagesrcset="/hero_img_1920.webp 1920w, /hero_img.webp 3000w" imagesizes="max(100vw, 196vh)" as="image" type="image/webp" media="(min-width: 769px), (orientation: landscape)" fetchpriority="high">
 
     <!-- Marca que o JS está ativo (usado para esconder o H1 só até a animação de digitação começar). -->
     <script>document.documentElement.classList.add('js');</script>
@@ -34,14 +36,14 @@
     <meta name="keywords" content="dança dos noivos, coreografia casamento, valsa 15 anos, abertura de pista, professor de dança porto alegre, flashmob" />
     <meta name="author" content="LeDanse Eventos" />
     <meta name="robots" content="index, follow" />
-    <link rel="canonical" href="https://ledansecoreografias.com.br/" />
+    <link rel="canonical" href="https://www.ledansecoreografias.com.br/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 
     <meta property="og:type" content="business.business" />
-    <meta property="og:url" content="https://ledansecoreografias.com.br/" /> 
+    <meta property="og:url" content="https://www.ledansecoreografias.com.br/" /> 
     <meta property="og:title" content="LeDanse - Coreografias Inesquecíveis" />
     <meta property="og:description" content="Transforme sua festa com coreografias exclusivas. Casamentos, 15 Anos e Formaturas em Porto Alegre." />
-    <meta property="og:image" content="https://ledansecoreografias.com.br/dupla.webp" />
+    <meta property="og:image" content="https://www.ledansecoreografias.com.br/dupla.webp" />
     <meta property="og:image:alt" content="Danielle e Aléxia, coreógrafas da LeDanse" />
     <meta property="og:locale" content="pt_BR" />
     <meta property="og:site_name" content="LeDanse" />
@@ -51,14 +53,14 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="LeDanse - Coreografias Inesquecíveis" />
     <meta name="twitter:description" content="Transforme sua festa com coreografias exclusivas. Casamentos, 15 Anos e Formaturas em Porto Alegre." />
-    <meta name="twitter:image" content="https://ledansecoreografias.com.br/dupla.webp" />
+    <meta name="twitter:image" content="https://www.ledansecoreografias.com.br/dupla.webp" />
 
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "LocalBusiness",
       "name": "LeDanse Coreografias",
-      "image": "https://ledansecoreografias.com.br/dupla.webp",
+      "image": "https://www.ledansecoreografias.com.br/dupla.webp",
       "telephone": "+5551999598622",
       "email": "ledanseeventos@gmail.com",
       "address": {
@@ -67,7 +69,7 @@
         "addressRegion": "RS",
         "addressCountry": "BR"
       },
-      "url": "https://ledansecoreografias.com.br",
+      "url": "https://www.ledansecoreografias.com.br",
       "sameAs": [
         "https://www.instagram.com/ledansecoreografias",
         "https://www.facebook.com/ledansecoreografias"
@@ -137,7 +139,10 @@
       <main id="main-content">
 
         <section id="home" class="hero">
-          <img src="/hero_img.webp" alt="Várias fotos de eventos realizados pela LeDanse (festas de 15 anos, casamentos e eventos corporativos)" class="hero-video" fetchpriority="high">
+          <picture>
+            <source media="(max-width: 768px) and (orientation: portrait)" srcset="/hero_img_mobile.webp" type="image/webp">
+            <img src="/hero_img_1920.webp" srcset="/hero_img_1920.webp 1920w, /hero_img.webp 3000w" sizes="max(100vw, 196vh)" alt="Várias fotos de eventos realizados pela LeDanse (festas de 15 anos, casamentos e eventos corporativos)" class="hero-video" fetchpriority="high">
+          </picture>
           <div class="hero-overlay"></div>
 
             <div class="hero-content">
@@ -469,7 +474,7 @@
                   </div>
                   <div class="form-group">
                       <label for="telefone">Seu Telefone</label>
-                      <input type="tel" id="telefone" name="telefone" required placeholder="Ex: (51) 99999-9999" maxlength="15" autocomplete="tel">
+                      <input type="tel" id="telefone" name="telefone" required placeholder="Ex: (51) 99999-9999" maxlength="25" autocomplete="tel">
                       <span class="error-msg"></span>
                   </div>
                   <div class="form-group">
